@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mô hình 3D Máy Ấp Trứng (50×37×30 cm) - By Tuấn Đạt</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0b1120;
+      color: #f1f5f9;
+      overflow: hidden;
+      height: 100vh;
+      width: 100vw;
+    }
+    #canvas-container { width: 100%; height: 100%; display: block; }
+    .panel {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      width: 300px;
+      max-height: calc(100vh - 28px);
+      overflow-y: auto;
+      background: rgba(15, 23, 42, 0.88);
+      backdrop-filter: blur(8px);
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 14px;
+      z-index: 10;
+    }
+    .panel h1 { font-size: 1rem; font-weight: 700; margin-bottom: 4px; color: #38bdf8; }
+    .panel p { font-size: 0.78rem; color: #94a3b8; margin-bottom: 12px; }
+    .group { margin-bottom: 12px; border-top: 1px solid #1e293b; padding-top: 10px; }
+    .group-title { font-size: 0.78rem; font-weight: 700; color: #cbd5e1; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.4px; }
+    .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    button {
+      cursor: pointer;
+      background: #1e293b;
+      color: #e2e8f0;
+      border: 1px solid #334155;
+      border-radius: 6px;
+      padding: 7px 8px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      transition: all 0.15s;
+    }
+    button:hover { border-color: #38bdf8; }
+    button.active { background: #38bdf8; color: #082f49; border-color: #38bdf8; }
+    label.chk {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.82rem;
+      margin-bottom: 6px;
+      cursor: pointer;
+    }
+    .legend {
+      position: fixed;
+      bottom: 14px;
+      right: 14px;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 0.78rem;
+      color: #cbd5e1;
+      z-index: 10;
+      max-width: 320px;
+    }
+    .legend div { margin-bottom: 3px; }
+    .dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <div class="panel">
+    <h1>Mô hình 3D Máy Ấp Trứng</h1>
+    <p>Thùng xốp 50×37×30 cm | Khay 35 trứng (43×31 cm)<br>Kéo chuột để xoay 360° • Cuộn để Zoom</p>
+
+    <div class="group">
+      <div class="group-title">Góc nhìn Camera</div>
+      <div class="btn-grid">
+        <button onclick="setCam('iso')">Toàn cảnh</button>
+        <button onclick="setCam('front')">Mặt cắt trước</button>
+        <button onclick="setCam('top')">Từ trên xuống</button>
+        <button onclick="setCam('heater')">Khoang nhiệt</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title">Hiển thị vỏ thùng</div>
+      <label class="chk"><input type="checkbox" id="chkLid" onchange="toggleShell()"> Đóng nắp thùng xốp</label>
+      <label class="chk"><input type="checkbox" id="chkTrans" checked onchange="toggleShell()"> Làm mờ thành xốp để nhìn xuyên</label>
+    </div>
+
+    <div class="group">
+      <div class="group-title">Mô phỏng hoạt động</div>
+      <label class="chk"><input type="checkbox" id="chkHeat" checked> Bật Gia nhiệt PTC 50W + Quạt 8×8</label>
+      <label class="chk"><input type="checkbox" id="chkMist" checked> Bật Phun sương siêu âm 5V</label>
+      <label class="chk"><input type="checkbox" id="chkTurn" checked> Chạy Đảo trứng (±45°)</label>
+      <label class="chk"><input type="checkbox" id="chkExhaust"> Bật Quạt xả quá nhiệt 6×6</label>
+    </div>
+  </div>
+
+  <div class="legend">
+    <div><span class="dot" style="background:#f97316"></span>Thanh nhiệt PTC 50-60W + Tấm cách nhiệt</div>
+    <div><span class="dot" style="background:#38bdf8"></span>Quạt đối lưu 8×8cm (thổi ngang trần)</div>
+    <div><span class="dot" style="background:#a855f7"></span>Quạt xả quá nhiệt 6×6cm (Relay 4)</div>
+    <div><span class="dot" style="background:#22d3ee"></span>Khay nước + Phun sương 5V (dưới gầm)</div>
+    <div><span class="dot" style="background:#3b82f6"></span>Cảm biến DHT11 (treo giữa, tầm mặt trứng)</div>
+    <div><span class="dot" style="background:#22c55e"></span>Hộp điện ngoài: NodeMCU + SSR + 4 Relay</div>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // Scale: 1 unit = 1 cm
+    // Thùng xốp: 50 (X) x 30 (Y) x 37 (Z), thành dày 2.5 cm
+    const BOX_L = 50, BOX_H = 30, BOX_W = 37, WALL = 2.5;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b1120);
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.5, 500);
+    camera.position.set(55, 42, 62);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(window.devicePixelRatio);
+    document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.target.set(0, 14, 0);
+
+    // Lights
+    scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.0);
+    dirLight.position.set(40, 70, 50);
+    scene.add(dirLight);
+    const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.4);
+    fillLight.position.set(-40, 20, -40);
+    scene.add(fillLight);
+
+    // Grid floor
+    const grid = new THREE.GridHelper(120, 24, 0x334155, 0x1e293b);
+    scene.add(grid);
+
+    // =====================================================
+    // 1. THÙNG XỐP (50 x 30 x 37 cm)
+    // =====================================================
+    const foamMat = new THREE.MeshStandardMaterial({
+      color: 0xf1f5f9,
+      roughness: 0.85,
+      transparent: true,
+      opacity: 0.25,
+      depthWrite: false
+    });
+    const foamSolidMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.9 });
+
+    const shellGroup = new THREE.Group();
+    scene.add(shellGroup);
+
+    function addWall(w, h, d, x, y, z, mat = foamMat) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      shellGroup.add(m);
+      return m;
+    }
+
+    // Bottom (solid)
+    addWall(BOX_L, WALL, BOX_W, 0, WALL / 2, 0, foamSolidMat);
+    // 4 Side walls
+    const sideWalls = [
+      addWall(BOX_L, BOX_H - WALL, WALL, 0, (BOX_H + WALL) / 2, BOX_W / 2 - WALL / 2), // Front
+      addWall(BOX_L, BOX_H - WALL, WALL, 0, (BOX_H + WALL) / 2, -BOX_W / 2 + WALL / 2), // Back
+      addWall(WALL, BOX_H - WALL, BOX_W - 2 * WALL, -BOX_L / 2 + WALL / 2, (BOX_H + WALL) / 2, 0), // Left
+      addWall(WALL, BOX_H - WALL, BOX_W - 2 * WALL, BOX_L / 2 - WALL / 2, (BOX_H + WALL) / 2, 0)  // Right
+    ];
+
+    // Lid (nắp thùng)
+    const lidMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(BOX_L + 0.6, WALL, BOX_W + 0.6),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.8, transparent: true, opacity: 0.65 })
+    );
+    lidMesh.position.set(0, BOX_H + WALL / 2, 0);
+    lidMesh.visible = false;
+    scene.add(lidMesh);
+
+    // 4 Ventilation holes markers
+    const holeMat = new THREE.MeshBasicMaterial({ color: 0x020617 });
+    [[-BOX_L/2 + 1.2, 6, -6], [-BOX_L/2 + 1.2, 6, 6], [BOX_L/2 - 1.2, 24, -6], [BOX_L/2 - 1.2, 24, 6]].forEach(p => {
+      const h = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 3, 12), holeMat);
+      h.rotation.z = Math.PI / 2;
+      h.position.set(...p);
+      scene.add(h);
+    });
+
+    // =====================================================
+    // 2. KHAY ĐẢO 35 TRỨNG (43 x 31 cm, kê cao 5.5 cm)
+    // =====================================================
+    const TRAY_L = 43, TRAY_W = 31, TRAY_Y = WALL + 5.5;
+
+    // 4 chân kê ống PVC
+    const legMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8 });
+    [[-19, -13], [19, -13], [-19, 13], [19, 13]].forEach(([lx, lz]) => {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 5.5, 16), legMat);
+      leg.position.set(lx, WALL + 2.75, lz);
+      scene.add(leg);
+    });
+
+    const trayPivot = new THREE.Group();
+    trayPivot.position.set(0, TRAY_Y, 0);
+    scene.add(trayPivot);
+
+    // Khung khay đảo
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.4 });
+    const trayBase = new THREE.Mesh(new THREE.BoxGeometry(TRAY_L, 1.2, TRAY_W), frameMat);
+    trayPivot.add(trayBase);
+
+    // Motor đảo ở 1 đầu khung
+    const motorMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.2, 2.2, 3.2, 16),
+      new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.5 })
+    );
+    motorMesh.rotation.z = Math.PI / 2;
+    motorMesh.position.set(-TRAY_L / 2 - 1.5, 0.5, 0);
+    trayPivot.add(motorMesh);
+
+    // 35 quả trứng (7 cột x 5 hàng)
+    const eggGeo = new THREE.SphereGeometry(2.1, 16, 16);
+    eggGeo.scale(0.82, 1.18, 0.82);
+    const eggMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.5 });
+
+    for (let r = 0; r < 5; r++) {
+      for (let c = 0; c < 7; c++) {
+        const egg = new THREE.Mesh(eggGeo, eggMat);
+        const ex = -16.5 + c * 5.5;
+        const ez = -11 + r * 5.5;
+        egg.position.set(ex, 2.6, ez);
+        egg.rotation.z = 0.25;
+        trayPivot.add(egg);
+      }
+    }
+
+    // =====================================================
+    // 3. KHAY NƯỚC + ĐẦU PHUN SƯƠNG SIÊU ÂM 5V (Dưới gầm)
+    // =====================================================
+    const waterBox = new THREE.Mesh(
+      new THREE.BoxGeometry(18, 3.8, 14),
+      new THREE.MeshStandardMaterial({ color: 0x06b6d4, transparent: true, opacity: 0.55 })
+    );
+    waterBox.position.set(6, WALL + 1.9, 0);
+    scene.add(waterBox);
+
+    const piezoMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.6, 1.6, 1.2, 16),
+      new THREE.MeshStandardMaterial({ color: 0xffffff })
+    );
+    piezoMesh.position.set(6, WALL + 3.6, 0);
+    scene.add(piezoMesh);
+
+    // Mist particles
+    const mistParticles = [];
+    const mistGroup = new THREE.Group();
+    scene.add(mistGroup);
+    const mistGeo = new THREE.SphereGeometry(0.45, 8, 8);
+    const mistMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.5 });
+    for (let i = 0; i < 18; i++) {
+      const mp = new THREE.Mesh(mistGeo, mistMat);
+      mp.position.set(6 + (Math.random() - 0.5) * 4, WALL + 4 + Math.random() * 5, (Math.random() - 0.5) * 4);
+      mistGroup.add(mp);
+      mistParticles.push(mp);
+    }
+
+    // =====================================================
+    // 4. KHOANG NHIỆT PTC 50-60W + QUẠT ĐỐI LƯU 8x8 CM
+    // =====================================================
+    // Tấm cách nhiệt mica/nhôm gắn dưới nắp
+    const shield = new THREE.Mesh(
+      new THREE.BoxGeometry(16, 0.4, 14),
+      new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.7, roughness: 0.3 })
+    );
+    shield.position.set(-14, BOX_H - 2.0, 0);
+    scene.add(shield);
+
+    // Thanh nhiệt nhôm PTC 50-60W
+    const heaterMat = new THREE.MeshStandardMaterial({
+      color: 0xf97316,
+      emissive: 0xea580c,
+      emissiveIntensity: 0.8
+    });
+    const ptcHeater = new THREE.Mesh(new THREE.BoxGeometry(9, 1.6, 4.5), heaterMat);
+    ptcHeater.position.set(-12, BOX_H - 3.6, 0);
+    scene.add(ptcHeater);
+
+    // Quạt đối lưu 8x8 cm (thổi ngang qua PTC dọc theo trần thùng)
+    const convFanBox = new THREE.Mesh(
+      new THREE.BoxGeometry(2.5, 8, 8),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b })
+    );
+    convFanBox.position.set(-19, BOX_H - 6.5, 0);
+    scene.add(convFanBox);
+
+    const convBlades = new THREE.Group();
+    convBlades.position.set(-17.6, BOX_H - 6.5, 0);
+    for (let i = 0; i < 4; i++) {
+      const b = new THREE.Mesh(
+        new THREE.BoxGeometry(0.3, 6.2, 1.3),
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8 })
+      );
+      b.rotation.x = (i * Math.PI) / 4;
+      convBlades.add(b);
+    }
+    scene.add(convBlades);
+
+    // Airflow arrows
+    const airGroup = new THREE.Group();
+    scene.add(airGroup);
+    const arrowMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.75 });
+    const airArrows = [];
+    for (let i = 0; i < 6; i++) {
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.7, 2.2, 8), arrowMat);
+      cone.rotation.z = -Math.PI / 2;
+      cone.position.set(-8 + i * 5.5, BOX_H - 5.5, 0);
+      airGroup.add(cone);
+      airArrows.push(cone);
+    }
+
+    // =====================================================
+    // 5. QUẠT XẢ QUÁ NHIỆT 6x6 CM (Relay 4)
+    // =====================================================
+    const exFanBox = new THREE.Mesh(
+      new THREE.BoxGeometry(2.5, 6, 6),
+      new THREE.MeshStandardMaterial({ color: 0x4c1d95 })
+    );
+    exFanBox.position.set(BOX_L / 2 - WALL - 0.8, BOX_H - 6.5, 8);
+    scene.add(exFanBox);
+
+    const exBlades = new THREE.Group();
+    exBlades.position.set(BOX_L / 2 - WALL - 2.2, BOX_H - 6.5, 8);
+    for (let i = 0; i < 4; i++) {
+      const b = new THREE.Mesh(
+        new THREE.BoxGeometry(0.3, 4.6, 1.0),
+        new THREE.MeshStandardMaterial({ color: 0xc084fc })
+      );
+      b.rotation.x = (i * Math.PI) / 4;
+      exBlades.add(b);
+    }
+    scene.add(exBlades);
+
+    // =====================================================
+    // 6. CẢM BIẾN DHT11 (Treo giữa thùng, tầm mặt trứng)
+    // =====================================================
+    const dhtSensor = new THREE.Mesh(
+      new THREE.BoxGeometry(1.6, 2.2, 1.0),
+      new THREE.MeshStandardMaterial({ color: 0x3b82f6 })
+    );
+    dhtSensor.position.set(0, TRAY_Y + 6.5, 0);
+    scene.add(dhtSensor);
+
+    const wireGeo = new THREE.CylinderGeometry(0.15, 0.15, 11, 8);
+    const wire = new THREE.Mesh(wireGeo, new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+    wire.position.set(0, TRAY_Y + 12.5, 0);
+    scene.add(wire);
+
+    // =====================================================
+    // 7. HỘP ĐIỆN ĐIỀU KHIỂN BÊN NGOÀI (NodeMCU + SSR + 4 Relay)
+    // =====================================================
+    const ctrlBox = new THREE.Mesh(
+      new THREE.BoxGeometry(16, 11, 4.5),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, transparent: true, opacity: 0.85 })
+    );
+    ctrlBox.position.set(0, 16, BOX_W / 2 + 2.4);
+    scene.add(ctrlBox);
+
+    const espBoard = new THREE.Mesh(
+      new THREE.BoxGeometry(5.5, 3.0, 0.6),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a })
+    );
+    espBoard.position.set(-4.5, 18.5, BOX_W / 2 + 4.8);
+    scene.add(espBoard);
+
+    const ssrBlock = new THREE.Mesh(
+      new THREE.BoxGeometry(3.8, 4.8, 1.5),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0 })
+    );
+    ssrBlock.position.set(4.5, 18.0, BOX_W / 2 + 4.8);
+    scene.add(ssrBlock);
+
+    const relayMod = new THREE.Mesh(
+      new THREE.BoxGeometry(7.5, 3.6, 1.2),
+      new THREE.MeshStandardMaterial({ color: 0x22c55e })
+    );
+    relayMod.position.set(-1.5, 13.2, BOX_W / 2 + 4.8);
+    scene.add(relayMod);
+
+    // =====================================================
+    // CONTROLS & ANIMATION
+    // =====================================================
+    window.setCam = (mode) => {
+      if (mode === 'iso') { camera.position.set(55, 42, 62); controls.target.set(0, 14, 0); }
+      if (mode === 'front') { camera.position.set(0, 18, 68); controls.target.set(0, 14, 0); }
+      if (mode === 'top') { camera.position.set(0, 75, 5); controls.target.set(0, 12, 0); }
+      if (mode === 'heater') { camera.position.set(-36, 30, 32); controls.target.set(-12, 24, 0); }
+      controls.update();
+    };
+
+    window.toggleShell = () => {
+      const showLid = document.getElementById('chkLid').checked;
+      const trans = document.getElementById('chkTrans').checked;
+      lidMesh.visible = showLid;
+      foamMat.transparent = trans;
+      foamMat.opacity = trans ? 0.25 : 0.95;
+      foamMat.depthWrite = !trans;
+    };
+
+    let t = 0;
+    function animate() {
+      requestAnimationFrame(animate);
+      t += 0.025;
+
+      const heatOn = document.getElementById('chkHeat').checked;
+      const mistOn = document.getElementById('chkMist').checked;
+      const turnOn = document.getElementById('chkTurn').checked;
+      const exOn = document.getElementById('chkExhaust').checked;
+
+      // Heater & Conv fan
+      heaterMat.emissiveIntensity = heatOn ? (0.6 + 0.3 * Math.sin(t * 3)) : 0.0;
+      convBlades.rotation.x += heatOn ? 0.35 : 0.08;
+      airGroup.visible = heatOn;
+      airArrows.forEach((a, idx) => {
+        a.position.x = -12 + ((t * 6 + idx * 5.5) % 32);
+      });
+
+      // Mist
+      mistGroup.visible = mistOn;
+      if (mistOn) {
+        mistParticles.forEach((mp, idx) => {
+          mp.position.y += 0.06;
+          if (mp.position.y > WALL + 10) mp.position.y = WALL + 4;
+        });
+      }
+
+      // Egg turner oscillation
+      trayPivot.rotation.z = turnOn ? Math.sin(t * 0.6) * 0.32 : 0;
+
+      // Exhaust fan
+      if (exOn) exBlades.rotation.x += 0.4;
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    animate();
+  </script>
+</body>
+</html>
