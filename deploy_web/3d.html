@@ -99,7 +99,7 @@
       <div class="group-title">Mô phỏng hoạt động</div>
       <label class="chk"><input type="checkbox" id="chkHeat" checked> Bật Gia nhiệt PTC 50W + Quạt 8×8</label>
       <label class="chk"><input type="checkbox" id="chkMist" checked> Bật Phun sương siêu âm 5V</label>
-      <label class="chk"><input type="checkbox" id="chkTurn" checked> Chạy Đảo trứng (±45°)</label>
+      <label class="chk"><input type="checkbox" id="chkTurn" checked> Chạy Đảo trứng (trượt thanh lăn)</label>
       <label class="chk"><input type="checkbox" id="chkExhaust"> Bật Quạt xả quá nhiệt 6×6</label>
     </div>
   </div>
@@ -225,33 +225,45 @@
     trayPivot.position.set(0, TRAY_Y, 0);
     scene.add(trayPivot);
 
-    // Khung khay đảo
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.4 });
-    const trayBase = new THREE.Mesh(new THREE.BoxGeometry(TRAY_L, 1.2, TRAY_W), frameMat);
-    trayPivot.add(trayBase);
+    // Khung lưới nhựa đen cố định (43 x 31 cm)
+    const gridMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.6 });
+    const trayRim = new THREE.Mesh(new THREE.BoxGeometry(TRAY_L, 1.4, TRAY_W), gridMat);
+    trayPivot.add(trayRim);
 
-    // Motor đảo ở 1 đầu khung
+    // Motor đồng bộ 220V tròn màu bạc gắn bên hông
     const motorMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.2, 2.2, 3.2, 16),
-      new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.5 })
+      new THREE.CylinderGeometry(2.6, 2.6, 1.8, 24),
+      new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.7, roughness: 0.3 })
     );
-    motorMesh.rotation.z = Math.PI / 2;
-    motorMesh.position.set(-TRAY_L / 2 - 1.5, 0.5, 0);
+    motorMesh.position.set(-TRAY_L / 2 + 1.2, 2.0, -TRAY_W / 2 + 3.2);
     trayPivot.add(motorMesh);
 
-    // 35 quả trứng (7 cột x 5 hàng)
-    const eggGeo = new THREE.SphereGeometry(2.1, 16, 16);
+    // Khung trượt chứa 6 thanh inox lăn trứng
+    const slidingFrame = new THREE.Group();
+    trayPivot.add(slidingFrame);
+    const rodMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.2 });
+    for (let i = 0; i < 6; i++) {
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, TRAY_W - 3, 12), rodMat);
+      rod.rotation.x = Math.PI / 2;
+      rod.position.set(-14 + i * 5.6, 1.6, 0);
+      slidingFrame.add(rod);
+    }
+
+    // 35 quả trứng nằm ngang (7 cột x 5 hàng) lăn tròn tại chỗ
+    const eggGeo = new THREE.SphereGeometry(2.0, 16, 16);
     eggGeo.scale(0.82, 1.18, 0.82);
-    const eggMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.5 });
+    const eggMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.45 });
+    const eggs = [];
 
     for (let r = 0; r < 5; r++) {
       for (let c = 0; c < 7; c++) {
         const egg = new THREE.Mesh(eggGeo, eggMat);
-        const ex = -16.5 + c * 5.5;
+        const ex = -16.8 + c * 5.6;
         const ez = -11 + r * 5.5;
-        egg.position.set(ex, 2.6, ez);
-        egg.rotation.z = 0.25;
+        egg.position.set(ex, 2.5, ez);
+        egg.rotation.z = Math.PI / 2;
         trayPivot.add(egg);
+        eggs.push({ mesh: egg, baseX: ex });
       }
     }
 
@@ -454,8 +466,13 @@
         });
       }
 
-      // Egg turner oscillation
-      trayPivot.rotation.z = turnOn ? Math.sin(t * 0.6) * 0.32 : 0;
+      // Sliding-rod egg turner animation
+      const slideX = turnOn ? Math.sin(t * 1.2) * 1.6 : 0;
+      slidingFrame.position.x = slideX;
+      eggs.forEach(e => {
+        e.mesh.position.x = e.baseX + slideX * 0.45;
+        e.mesh.rotation.y = slideX * 0.5;
+      });
 
       // Exhaust fan
       if (exOn) exBlades.rotation.x += 0.4;
