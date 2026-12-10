@@ -9,9 +9,24 @@
 #include <DHT.h>
 #include <PubSubClient.h>
 #include <WiFiClientSecureBearSSL.h>
+#include <EEPROM.h>
 #include <time.h>
 
 #include "config.h"
+
+// EEPROM Backup cho thông tin mạng & MQTT (không bị mất khi nạp lại LittleFS)
+#define EEPROM_MAGIC 0x494E4332UL
+struct NetBackup {
+  uint32_t magic;
+  char wifiSsid[33];
+  char wifiPass[65];
+  bool mqttEnabled;
+  char mqttHost[65];
+  uint16_t mqttPort;
+  char mqttUser[33];
+  char mqttPass[65];
+  char mqttPrefix[33];
+};
 
 // ============================================================
 // GLOBAL OBJECTS & STATE
@@ -27,6 +42,9 @@ PubSubClient mqttClient;
 bool ntpSynced = false;
 unsigned long lastMqttAttemptMs = 0;
 unsigned long lastMqttPubMs = 0;
+unsigned long lastWifiCheckMs = 0;
+bool wifiScanPending = false;
+bool wasWifiConnected = false;
 
 IncubatorConfig cfg;
 
@@ -155,7 +173,47 @@ void setDefaultConfig() {
   strlcpy(cfg.mqttPrefix, "mayaptrung", sizeof(cfg.mqttPrefix));
 }
 
+void saveNetBackupToEeprom() {
+  NetBackup cur;
+  EEPROM.get(0, cur);
+
+  NetBackup next{};
+  next.magic = EEPROM_MAGIC;
+  strlcpy(next.wifiSsid, cfg.wifiSsid, sizeof(next.wifiSsid));
+  strlcpy(next.wifiPass, cfg.wifiPass, sizeof(next.wifiPass));
+  next.mqttEnabled = cfg.mqttEnabled;
+  strlcpy(next.mqttHost, cfg.mqttHost, sizeof(next.mqttHost));
+  next.mqttPort = cfg.mqttPort;
+  strlcpy(next.mqttUser, cfg.mqttUser, sizeof(next.mqttUser));
+  strlcpy(next.mqttPass, cfg.mqttPass, sizeof(next.mqttPass));
+  strlcpy(next.mqttPrefix, cfg.mqttPrefix, sizeof(next.mqttPrefix));
+
+  if (memcmp(&cur, &next, sizeof(NetBackup)) != 0) {
+    EEPROM.put(0, next);
+    EEPROM.commit();
+    Serial.println(F("[EEPROM] Da sao luu thong tin Wi-Fi & MQTT"));
+  }
+}
+
+bool restoreNetBackupFromEeprom() {
+  NetBackup bk;
+  EEPROM.get(0, bk);
+  if (bk.magic != EEPROM_MAGIC) return false;
+
+  strlcpy(cfg.wifiSsid, bk.wifiSsid, sizeof(cfg.wifiSsid));
+  strlcpy(cfg.wifiPass, bk.wifiPass, sizeof(cfg.wifiPass));
+  cfg.mqttEnabled = bk.mqttEnabled;
+  strlcpy(cfg.mqttHost, bk.mqttHost, sizeof(cfg.mqttHost));
+  cfg.mqttPort = bk.mqttPort ? bk.mqttPort : 8883;
+  strlcpy(cfg.mqttUser, bk.mqttUser, sizeof(cfg.mqttUser));
+  strlcpy(cfg.mqttPass, bk.mqttPass, sizeof(cfg.mqttPass));
+  strlcpy(cfg.mqttPrefix, strlen(bk.mqttPrefix) > 0 ? bk.mqttPrefix : "mayaptrung", sizeof(cfg.mqttPrefix));
+  Serial.println(F("[EEPROM] Da khoi phuc thong tin Wi-Fi & MQTT tu EEPROM!"));
+  return true;
+}
+
 bool saveConfig() {
+  saveNetBackupToEeprom();
   File f = LittleFS.open("/config.json", "w");
   if (!f) {
     Serial.println(F("[FS] Failed to open /config.json for writing"));
@@ -202,6 +260,7 @@ bool saveConfig() {
 void loadConfig() {
   setDefaultConfig();
   if (!LittleFS.exists("/config.json")) {
+    restoreNetBackupFromEeprom();
     saveConfig();
     return;
   }
@@ -866,6 +925,8 @@ void updateNtp() {
 
 void setupWiFi() {
   WiFi.mode(WIFI_AP_STA);
+  WiFi.setAutoReconnect(true);
+  WiFi.persistent(true);
   WiFi.softAP(DEFAULT_AP_SSID, DEFAULT_AP_PASS);
   Serial.printf("[WiFi] AP started: %s | IP: %s\n",
                 DEFAULT_AP_SSID, WiFi.softAPIP().toString().c_str());
@@ -878,16 +939,70 @@ void setupWiFi() {
       delay(250);
     }
     if (WiFi.status() == WL_CONNECTED) {
+      wasWifiConnected = true;
       Serial.printf("[WiFi] Connected! IP: %s\n", WiFi.localIP().toString().c_str());
       configTime(7 * 3600, 0, "pool.ntp.org", "time.nist.gov");
     } else {
-      Serial.println(F("[WiFi] STA timeout, continuing with AP mode"));
+      wasWifiConnected = false;
+      Serial.println(F("[WiFi] STA timeout, se tu dong quet va ket noi lai..."));
     }
   }
 
   if (MDNS.begin(MDNS_HOSTNAME)) {
     MDNS.addService("http", "tcp", 80);
     Serial.printf("[mDNS] http://%s.local\n", MDNS_HOSTNAME);
+  }
+}
+
+void handleWiFiReconnect() {
+  if (strlen(cfg.wifiSsid) == 0) return;
+
+  if (WiFi.status() == WL_CONNECTED) {
+    if (!wasWifiConnected) {
+      wasWifiConnected = true;
+      wifiScanPending = false;
+      Serial.printf("[WiFi] Da ket noi lai thanh cong! IP: %s\n", WiFi.localIP().toString().c_str());
+      configTime(7 * 3600, 0, "pool.ntp.org", "time.nist.gov");
+    }
+    return;
+  }
+
+  if (wasWifiConnected) {
+    wasWifiConnected = false;
+    Serial.println(F("[WiFi] Mat ket noi Wi-Fi! Chuan bi quet & ket noi lai..."));
+  }
+
+  if (wifiScanPending) {
+    int n = WiFi.scanComplete();
+    if (n >= 0) {
+      bool found = false;
+      int bestRssi = -120;
+      for (int i = 0; i < n; i++) {
+        if (WiFi.SSID(i) == String(cfg.wifiSsid)) {
+          found = true;
+          bestRssi = WiFi.RSSI(i);
+          break;
+        }
+      }
+      WiFi.scanDelete();
+      wifiScanPending = false;
+      if (found) {
+        Serial.printf("[WiFi] Quet thay '%s' (%d dBm) -> Dang ket noi lai...\n", cfg.wifiSsid, bestRssi);
+        WiFi.begin(cfg.wifiSsid, cfg.wifiPass);
+      } else {
+        Serial.printf("[WiFi] Quet xong (%d mang), chua thay '%s'\n", n, cfg.wifiSsid);
+      }
+    } else if (n == WIFI_SCAN_FAILED) {
+      wifiScanPending = false;
+    }
+    return;
+  }
+
+  unsigned long now = millis();
+  if (now - lastWifiCheckMs >= 30000UL) {
+    lastWifiCheckMs = now;
+    WiFi.scanNetworks(true);
+    wifiScanPending = true;
   }
 }
 
@@ -905,6 +1020,31 @@ void setupWebServer() {
   });
 
   server.addHandler(&ws);
+  server.on("/api/wifi_scan", HTTP_GET, [](AsyncWebServerRequest* req) {
+    int n = WiFi.scanComplete();
+    if (n == WIFI_SCAN_RUNNING) {
+      req->send(200, "application/json", "{\"scanning\":true}");
+      return;
+    }
+    if (n < 0) {
+      WiFi.scanNetworks(true);
+      req->send(200, "application/json", "{\"scanning\":true}");
+      return;
+    }
+    JsonDocument doc;
+    doc["scanning"] = false;
+    JsonArray arr = doc["networks"].to<JsonArray>();
+    for (int i = 0; i < n && i < 15; i++) {
+      JsonObject o = arr.add<JsonObject>();
+      o["ssid"] = WiFi.SSID(i);
+      o["rssi"] = WiFi.RSSI(i);
+      o["open"] = (WiFi.encryptionType(i) == ENC_TYPE_NONE);
+    }
+    WiFi.scanDelete();
+    String out;
+    serializeJson(doc, out);
+    req->send(200, "application/json", out);
+  });
   server.serveStatic("/", LittleFS, "/").setDefaultFile("index.html");
   server.onNotFound([](AsyncWebServerRequest* req) {
     req->redirect("/");
@@ -920,6 +1060,7 @@ void setup() {
   Serial.println(F("\n=== ESP8266 EGG INCUBATOR ==="));
 
   initHardware();
+  EEPROM.begin(sizeof(NetBackup) + 16);
 
   if (!LittleFS.begin()) {
     Serial.println(F("[FS] LittleFS mount failed, formatting..."));
@@ -948,6 +1089,7 @@ void loop() {
   ArduinoOTA.handle();
   MDNS.update();
   ws.cleanupClients();
+  handleWiFiReconnect();
   updateNtp();
   handleMqtt();
 

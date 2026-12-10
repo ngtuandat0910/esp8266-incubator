@@ -365,7 +365,11 @@
       </div>
 
       <div class="card">
-        <div class="section-title"><span>5. Kết nối Wi-Fi & Hệ thống</span></div>
+        <div class="section-title">
+          <span>5. Kết nối Wi-Fi & Hệ thống</span>
+          <button onclick="scanWifi()">Quét Wi-Fi xung quanh</button>
+        </div>
+        <div id="wifiList" class="row" style="margin-bottom:10px;display:none;"></div>
         <div class="form-grid">
           <div><label>Wi-Fi SSID (tùy chọn)</label><input type="text" id="wifiSsid" placeholder="Tên Wi-Fi nhà"></div>
           <div><label>Mật khẩu Wi-Fi (để trống nếu giữ nguyên)</label><input type="password" id="wifiPass" placeholder="••••••••"></div>
@@ -387,6 +391,30 @@
     const tempHist = [];
     const humHist = [];
     const MAX_HIST = 60;
+
+    function scanWifi() {
+      const box = document.getElementById('wifiList');
+      box.style.display = 'flex';
+      box.innerHTML = '<span class="sub-val">Đang quét Wi-Fi...</span>';
+      fetch('/api/wifi_scan').then(r => r.json()).then(d => {
+        if (d.scanning) {
+          setTimeout(scanWifi, 1200);
+          return;
+        }
+        box.innerHTML = '';
+        (d.networks || []).forEach(n => {
+          const btn = document.createElement('button');
+          btn.textContent = `${n.ssid} (${n.rssi}dBm)`;
+          btn.onclick = () => { document.getElementById('wifiSsid').value = n.ssid; };
+          box.appendChild(btn);
+        });
+        if (!d.networks || d.networks.length === 0) {
+          box.innerHTML = '<span class="sub-val">Không tìm thấy mạng nào.</span>';
+        }
+      }).catch(() => {
+        box.innerHTML = '<span class="sub-val">Lỗi quét Wi-Fi.</span>';
+      });
+    }
 
     function switchPage(page) {
       document.querySelectorAll('.page').forEach(el => el.classList.remove('active'));
