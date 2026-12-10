@@ -221,12 +221,32 @@
       </div>
 
       <div class="card">
-        <div class="section-title"><span>2. Thông số Máy ấp & PID (gửi trực tiếp xuống ESP8266)</span></div>
+        <div class="section-title">
+          <span>2. Bộ công thức ấp mẫu (Gà, Vịt, Ngan, Ngỗng, Cút)</span>
+          <span class="badge" id="activePresetBadge">--</span>
+        </div>
         <div class="form-grid">
-          <div><label>Nhiệt độ Ấp (1-18) °C</label><input type="number" step="0.1" id="incTempTarget"></div>
+          <div style="grid-column: 1 / -1;">
+            <label>Chọn loại trứng phổ thông</label>
+            <select id="presetSelect" onchange="previewPreset()" style="width:100%;padding:9px 10px;border-radius:6px;border:1px solid var(--border);background:#0b1120;color:var(--text);font-size:0.9rem;"></select>
+          </div>
+        </div>
+        <div class="sub-val" id="presetPreview" style="margin-top:10px;color:var(--text);"></div>
+        <div class="row mt-12">
+          <button class="primary" onclick="applySelectedPreset(false)">Áp dụng thông số</button>
+          <button class="warn" onclick="applySelectedPreset(true)">Áp dụng & Đặt lại Ngày 1</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-title"><span>3. Thông số Máy ấp & PID (gửi trực tiếp xuống ESP8266)</span></div>
+        <div class="form-grid">
+          <div><label>Tổng số ngày ấp</label><input type="number" step="1" min="5" max="45" id="totalDays"></div>
+          <div><label>Ngày bắt đầu Nở (ngưng đảo)</label><input type="number" step="1" min="2" max="45" id="hatchStartDay"></div>
+          <div><label>Nhiệt độ Ấp (°C)</label><input type="number" step="0.1" id="incTempTarget"></div>
           <div><label>Độ ẩm Ấp Min (%)</label><input type="number" step="1" id="incHumMin"></div>
           <div><label>Độ ẩm Ấp Max (%)</label><input type="number" step="1" id="incHumMax"></div>
-          <div><label>Nhiệt độ Nở (19-21) °C</label><input type="number" step="0.1" id="hatchTempTarget"></div>
+          <div><label>Nhiệt độ Nở (°C)</label><input type="number" step="0.1" id="hatchTempTarget"></div>
           <div><label>Độ ẩm Nở Min (%)</label><input type="number" step="1" id="hatchHumMin"></div>
           <div><label>Độ ẩm Nở Max (%)</label><input type="number" step="1" id="hatchHumMax"></div>
           <div><label>Chu kỳ đảo (phút)</label><input type="number" step="1" id="turnIntervalMin"></div>
@@ -362,8 +382,11 @@
       document.getElementById('humRange').textContent = `${d.targetHumMin}-${d.targetHumMax}`;
       document.getElementById('ssrPct').textContent = `${d.ssrPower}%`;
       document.getElementById('ssrBar').style.width = `${d.ssrPower}%`;
-      document.getElementById('dayVal').textContent = `Ngày ${d.day} / 21`;
-      document.getElementById('stageBadge').textContent = d.stage === 'HATCHING' ? 'CHUẨN BỊ NỞ (19-21)' : 'ĐANG ẤP (1-18)';
+      const tot = d.totalDays || 21;
+      const hs = d.hatchStartDay || 19;
+      document.getElementById('dayVal').textContent = `Ngày ${d.day} / ${tot}`;
+      document.getElementById('stageBadge').textContent = d.stage === 'HATCHING' ? `NỞ (${hs}-${tot})` : `ĐANG ẤP (1-${hs - 1})`;
+      if (d.presetName) document.getElementById('activePresetBadge').textContent = d.presetName;
       document.getElementById('nextTurnVal').textContent = d.stage === 'HATCHING' ? 'Đã ngưng đảo' : (d.turning ? 'Đang đảo...' : fmtTime(d.nextTurnSec));
       document.getElementById('uptimeVal').textContent = `Uptime: ${fmtTime(d.uptimeSec)}`;
 
@@ -422,19 +445,59 @@
       const map = { ssr: lastState.ssrOn, humid: lastState.relays?.humid, turn_fwd: lastState.relays?.turnFwd, turn_rev: lastState.relays?.turnRev, exhaust: lastState.relays?.exhaust };
       sendCmd({ cmd: 'manual_control', target, state: !map[target] });
     }
+    const PRESETS = [
+      { presetName: 'Gà ta / Gà ri / Gà chọi (21 ngày)', totalDays: 21, hatchStartDay: 19, incTempTarget: 37.6, incHumMin: 52, incHumMax: 55, hatchTempTarget: 37.1, hatchHumMin: 65, hatchHumMax: 75, turnIntervalMin: 120 },
+      { presetName: 'Gà công nghiệp / Gà đẻ (21 ngày)', totalDays: 21, hatchStartDay: 19, incTempTarget: 37.5, incHumMin: 50, incHumMax: 55, hatchTempTarget: 37.0, hatchHumMin: 65, hatchHumMax: 75, turnIntervalMin: 120 },
+      { presetName: 'Vịt cỏ / Vịt bầu / Vịt siêu (28 ngày)', totalDays: 28, hatchStartDay: 26, incTempTarget: 37.5, incHumMin: 55, incHumMax: 60, hatchTempTarget: 37.0, hatchHumMin: 75, hatchHumMax: 85, turnIntervalMin: 120 },
+      { presetName: 'Ngan / Vịt xiêm (35 ngày)', totalDays: 35, hatchStartDay: 32, incTempTarget: 37.4, incHumMin: 55, incHumMax: 62, hatchTempTarget: 36.9, hatchHumMin: 75, hatchHumMax: 85, turnIntervalMin: 120 },
+      { presetName: 'Ngỗng (30 ngày)', totalDays: 30, hatchStartDay: 28, incTempTarget: 37.4, incHumMin: 58, incHumMax: 65, hatchTempTarget: 36.9, hatchHumMin: 75, hatchHumMax: 85, turnIntervalMin: 120 },
+      { presetName: 'Chim cút (17 ngày)', totalDays: 17, hatchStartDay: 15, incTempTarget: 37.7, incHumMin: 50, incHumMax: 55, hatchTempTarget: 37.2, hatchHumMin: 65, hatchHumMax: 75, turnIntervalMin: 120 },
+      { presetName: 'Bồ câu (18 ngày)', totalDays: 18, hatchStartDay: 16, incTempTarget: 37.6, incHumMin: 50, incHumMax: 55, hatchTempTarget: 37.1, hatchHumMin: 65, hatchHumMax: 72, turnIntervalMin: 120 }
+    ];
+
+    function initPresets() {
+      const sel = document.getElementById('presetSelect');
+      PRESETS.forEach((p, idx) => {
+        const opt = document.createElement('option');
+        opt.value = idx;
+        opt.textContent = p.presetName;
+        sel.appendChild(opt);
+      });
+      previewPreset();
+    }
+
+    function previewPreset() {
+      const p = PRESETS[document.getElementById('presetSelect').value || 0];
+      document.getElementById('presetPreview').textContent =
+        `Tổng ${p.totalDays} ngày (Nở ngày ${p.hatchStartDay}-${p.totalDays}) | Ấp: ${p.incTempTarget}°C (${p.incHumMin}-${p.incHumMax}%) | Nở: ${p.hatchTempTarget}°C (${p.hatchHumMin}-${p.hatchHumMax}%) | Đảo: ${p.turnIntervalMin}p/lần`;
+    }
+
+    function applySelectedPreset(resetBatch) {
+      const p = PRESETS[document.getElementById('presetSelect').value || 0];
+      if (resetBatch && !confirm(`Áp dụng "${p.presetName}" và đặt lại về Ngày 1?`)) return;
+      Object.entries(p).forEach(([k, v]) => {
+        const inp = document.getElementById(k);
+        if (inp) inp.value = v;
+      });
+      sendCmd({ cmd: 'apply_preset', ...p, resetBatch });
+      alert(`Đã gửi công thức "${p.presetName}" xuống ESP8266 qua MQTT!`);
+    }
+
     function setDayPrompt() {
-      const val = prompt('Nhập ngày ấp (1-21):', lastState.day || 1);
-      if (val !== null) { const day = parseInt(val, 10); if (day >= 1 && day <= 21) sendCmd({ cmd: 'set_day', day }); }
+      const maxD = lastState.totalDays || 21;
+      const val = prompt(`Nhập ngày ấp (1-${maxD}):`, lastState.day || 1);
+      if (val !== null) { const day = parseInt(val, 10); if (day >= 1 && day <= maxD) sendCmd({ cmd: 'set_day', day }); }
     }
     function confirmNewBatch() { if (confirm('Đặt lại Ngày 1 cho mẻ ấp mới?')) sendCmd({ cmd: 'new_batch' }); }
     function saveRemoteSettings() {
-      const fields = ['incTempTarget','incHumMin','incHumMax','hatchTempTarget','hatchHumMin','hatchHumMax','turnIntervalMin','turnDurationSec','kp','ki','kd'];
+      const fields = ['totalDays','hatchStartDay','incTempTarget','incHumMin','incHumMax','hatchTempTarget','hatchHumMin','hatchHumMax','turnIntervalMin','turnDurationSec','kp','ki','kd'];
       const payload = { cmd: 'save_settings' };
       fields.forEach(f => { payload[f] = parseFloat(document.getElementById(f).value); });
       sendCmd(payload);
       alert('Đã gửi cài đặt xuống ESP8266 qua MQTT!');
     }
 
+    initPresets();
     const savedCfg = loadMqttCfg();
     if (savedCfg.host) connectMqtt(savedCfg);
   </script>

@@ -64,7 +64,10 @@ struct IncubatorConfig {
   float ki;
   float kd;
 
-  // Tiến độ mẻ ấp
+  // Công thức & Tiến độ mẻ ấp
+  char presetName[33];
+  uint8_t totalDays;        // Tổng số ngày ấp (Gà=21, Vịt=28, Ngan=35, Cút=17...)
+  uint8_t hatchStartDay;    // Ngày bắt đầu giai đoạn nở (ngưng đảo trứng)
   uint32_t elapsedSec;
   uint32_t batchStartEpoch; // Unix timestamp khi bắt đầu mẻ (dùng cho NTP)
 

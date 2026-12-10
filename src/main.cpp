@@ -141,6 +141,9 @@ void setDefaultConfig() {
   cfg.ki = 1.0f;
   cfg.kd = 15.0f;
 
+  strlcpy(cfg.presetName, "Gà ta / Gà ri (21 ngày)", sizeof(cfg.presetName));
+  cfg.totalDays = 21;
+  cfg.hatchStartDay = 19;
   cfg.elapsedSec = 0;
   cfg.batchStartEpoch = 0;
 
@@ -175,6 +178,9 @@ bool saveConfig() {
   doc["kp"] = cfg.kp;
   doc["ki"] = cfg.ki;
   doc["kd"] = cfg.kd;
+  doc["presetName"] = cfg.presetName;
+  doc["totalDays"] = cfg.totalDays;
+  doc["hatchStartDay"] = cfg.hatchStartDay;
   doc["elapsedSec"] = cfg.elapsedSec;
   doc["batchStartEpoch"] = cfg.batchStartEpoch;
   doc["mqttEnabled"] = cfg.mqttEnabled;
@@ -226,6 +232,9 @@ void loadConfig() {
   cfg.kp = doc["kp"] | 35.0f;
   cfg.ki = doc["ki"] | 1.0f;
   cfg.kd = doc["kd"] | 15.0f;
+  strlcpy(cfg.presetName, doc["presetName"] | "Gà ta / Gà ri (21 ngày)", sizeof(cfg.presetName));
+  cfg.totalDays = constrain((int)(doc["totalDays"] | 21), 5, 45);
+  cfg.hatchStartDay = constrain((int)(doc["hatchStartDay"] | 19), 2, cfg.totalDays);
   cfg.elapsedSec = doc["elapsedSec"] | 0UL;
   cfg.batchStartEpoch = doc["batchStartEpoch"] | 0UL;
 
@@ -242,11 +251,11 @@ void loadConfig() {
 // ============================================================
 uint8_t getCurrentDay() {
   uint32_t day = (cfg.elapsedSec / 86400UL) + 1;
-  return (day > 21) ? 21 : (uint8_t)day;
+  return (day > cfg.totalDays) ? cfg.totalDays : (uint8_t)day;
 }
 
 bool isHatchingStage() {
-  return getCurrentDay() >= 19;
+  return getCurrentDay() >= cfg.hatchStartDay;
 }
 
 float getActiveTempTarget() {
@@ -509,6 +518,9 @@ void buildStateJson(String& out) {
   relays["exhaust"] = relayExhaust;
 
   doc["day"] = getCurrentDay();
+  doc["totalDays"] = cfg.totalDays;
+  doc["hatchStartDay"] = cfg.hatchStartDay;
+  doc["presetName"] = cfg.presetName;
   doc["stage"] = isHatchingStage() ? "HATCHING" : "INCUBATION";
   doc["elapsedSec"] = cfg.elapsedSec;
   doc["targetTemp"] = getActiveTempTarget();
@@ -567,6 +579,9 @@ void buildStateJson(String& out) {
   s["kp"] = cfg.kp;
   s["ki"] = cfg.ki;
   s["kd"] = cfg.kd;
+  s["presetName"] = cfg.presetName;
+  s["totalDays"] = cfg.totalDays;
+  s["hatchStartDay"] = cfg.hatchStartDay;
   s["mqttEnabled"] = cfg.mqttEnabled;
   s["mqttHost"] = cfg.mqttHost;
   s["mqttPort"] = cfg.mqttPort;
@@ -665,15 +680,36 @@ void processJsonCommand(const uint8_t* data, size_t len) {
       cfg.batchStartEpoch = 0;
     }
     pendingSaveConfig = true;
-    Serial.println(F("[CMD] Khoi tao ME AP MOI (Ngay 1/21)"));
+    Serial.printf("[CMD] Khoi tao ME AP MOI (Ngay 1/%u)\n", cfg.totalDays);
   } else if (strcmp(cmd, "set_day") == 0) {
-    uint8_t d = constrain((int)(doc["day"] | 1), 1, 21);
+    uint8_t d = constrain((int)(doc["day"] | 1), 1, cfg.totalDays);
     cfg.elapsedSec = (uint32_t)(d - 1) * 86400UL;
     if (ntpSynced) {
       cfg.batchStartEpoch = (uint32_t)time(nullptr) - cfg.elapsedSec;
     }
     pendingSaveConfig = true;
-    Serial.printf("[CMD] Dat ngay ap -> Ngay %u/21\n", d);
+    Serial.printf("[CMD] Dat ngay ap -> Ngay %u/%u\n", d, cfg.totalDays);
+  } else if (strcmp(cmd, "apply_preset") == 0) {
+    if (doc["presetName"].is<const char*>()) {
+      strlcpy(cfg.presetName, doc["presetName"], sizeof(cfg.presetName));
+    }
+    cfg.totalDays = constrain((int)(doc["totalDays"] | cfg.totalDays), 5, 45);
+    cfg.hatchStartDay = constrain((int)(doc["hatchStartDay"] | cfg.hatchStartDay), 2, cfg.totalDays);
+    cfg.incTempTarget = doc["incTempTarget"] | cfg.incTempTarget;
+    cfg.incHumMin = doc["incHumMin"] | cfg.incHumMin;
+    cfg.incHumMax = doc["incHumMax"] | cfg.incHumMax;
+    cfg.hatchTempTarget = doc["hatchTempTarget"] | cfg.hatchTempTarget;
+    cfg.hatchHumMin = doc["hatchHumMin"] | cfg.hatchHumMin;
+    cfg.hatchHumMax = doc["hatchHumMax"] | cfg.hatchHumMax;
+    cfg.turnIntervalMin = constrain((int)(doc["turnIntervalMin"] | cfg.turnIntervalMin), 1, 1440);
+    if (doc["resetBatch"] | false) {
+      cfg.elapsedSec = 0;
+      cfg.batchStartEpoch = ntpSynced ? (uint32_t)time(nullptr) : 0;
+    }
+    pendingSaveConfig = true;
+    Serial.printf("[PRESET] Ap dung: %s (%u ngay, no tu ngay %u) | Ap=%.1fC, No=%.1fC\n",
+                  cfg.presetName, cfg.totalDays, cfg.hatchStartDay,
+                  cfg.incTempTarget, cfg.hatchTempTarget);
   } else if (strcmp(cmd, "save_settings") == 0) {
     if (doc["wifiSsid"].is<const char*>()) {
       strlcpy(cfg.wifiSsid, doc["wifiSsid"], sizeof(cfg.wifiSsid));
@@ -694,6 +730,9 @@ void processJsonCommand(const uint8_t* data, size_t len) {
     cfg.kp = doc["kp"] | cfg.kp;
     cfg.ki = doc["ki"] | cfg.ki;
     cfg.kd = doc["kd"] | cfg.kd;
+    if (doc["totalDays"].is<int>()) cfg.totalDays = constrain((int)doc["totalDays"], 5, 45);
+    if (doc["hatchStartDay"].is<int>()) cfg.hatchStartDay = constrain((int)doc["hatchStartDay"], 2, cfg.totalDays);
+    if (doc["presetName"].is<const char*>()) strlcpy(cfg.presetName, doc["presetName"], sizeof(cfg.presetName));
 
     if (doc["mqttEnabled"].is<bool>()) cfg.mqttEnabled = doc["mqttEnabled"];
     if (doc["mqttHost"].is<const char*>()) strlcpy(cfg.mqttHost, doc["mqttHost"], sizeof(cfg.mqttHost));
