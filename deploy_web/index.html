@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Remote Dashboard - Máy Ấp Trứng IoT</title>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --card: #172033;
+      --border: #2a3950;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+      line-height: 1.5;
+    }
+    .container { max-width: 960px; margin: 0 auto; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    h1 { font-size: 1.3rem; font-weight: 700; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: var(--card);
+      border: 1px solid var(--border);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
+    .dot.online { background: var(--ok); }
+    .nav {
+      display: flex;
+      gap: 8px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      padding: 6px;
+      border-radius: 12px;
+      margin-bottom: 16px;
+    }
+    .nav-btn {
+      flex: 1;
+      text-align: center;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.92rem;
+      cursor: pointer;
+    }
+    .nav-btn.active { background: var(--accent); color: #082f49; }
+    .page { display: none; }
+    .page.active { display: block; }
+    .banner {
+      display: none;
+      padding: 12px 16px;
+      border-radius: 10px;
+      margin-bottom: 16px;
+      font-weight: 600;
+    }
+    .banner.alarm { background: rgba(239,68,68,0.16); border: 1px solid var(--danger); color: #fecaca; }
+    .banner.info { background: rgba(56,189,248,0.14); border: 1px solid var(--accent); color: #bae6fd; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    .grid .card { margin-bottom: 0; }
+    .card-title { font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; }
+    .big-val { font-size: 2rem; font-weight: 700; }
+    .sub-val { font-size: 0.85rem; color: var(--muted); margin-top: 4px; }
+    .progress-bar { width: 100%; height: 8px; background: #0b1120; border-radius: 999px; overflow: hidden; margin-top: 8px; }
+    .progress-fill { height: 100%; background: linear-gradient(90deg, var(--warn), var(--danger)); width: 0%; transition: width 0.3s; }
+    .section-title { font-size: 1rem; font-weight: 600; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .controls-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+    button {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: #0b1120;
+      color: var(--text);
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.active { background: var(--ok); color: #052e16; border-color: var(--ok); }
+    button.primary { background: var(--accent); color: #082f49; border-color: var(--accent); }
+    button.warn { background: var(--warn); color: #451a03; border-color: var(--warn); }
+    button.danger { background: var(--danger); color: #fff; border-color: var(--danger); }
+    .chart-wrap { width: 100%; height: 150px; background: #0b1120; border-radius: 8px; padding: 8px; margin-top: 8px; }
+    svg { width: 100%; height: 100%; overflow: visible; }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 12px; }
+    label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; }
+    input {
+      width: 100%; padding: 8px 10px; border-radius: 6px;
+      border: 1px solid var(--border); background: #0b1120; color: var(--text); font-size: 0.9rem;
+    }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .mt-12 { margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Remote Dashboard — Máy Ấp Trứng IoT</h1>
+        <div class="sub-val" id="timeText">Chưa kết nối MQTT Cloud</div>
+      </div>
+      <div class="row">
+        <span class="badge"><span class="dot" id="mqDot"></span><span id="mqText">Offline</span></span>
+        <span class="badge" id="stageBadge">--</span>
+      </div>
+    </header>
+
+    <nav class="nav">
+      <button class="nav-btn active" id="tab-ops" onclick="switchPage('ops')">Vận hành từ xa</button>
+      <button class="nav-btn" id="tab-settings" onclick="switchPage('settings')">Cài đặt & Kết nối MQTT</button>
+    </nav>
+
+    <div class="banner alarm" id="alarmBox"></div>
+    <div class="banner info" id="atBanner"></div>
+
+    <!-- TRANG 1: VẬN HÀNH TỪ XA -->
+    <section id="page-ops" class="page active">
+      <div class="grid">
+        <div class="card">
+          <div class="card-title">Nhiệt độ</div>
+          <div class="big-val" id="tempVal">-- °C</div>
+          <div class="sub-val">Mục tiêu: <strong id="tempTarget">--</strong> °C | SSR: <strong id="ssrPct">0%</strong></div>
+          <div class="progress-bar"><div class="progress-fill" id="ssrBar"></div></div>
+        </div>
+        <div class="card">
+          <div class="card-title">Độ ẩm</div>
+          <div class="big-val" id="humVal">-- %</div>
+          <div class="sub-val">Ngưỡng: <strong id="humRange">--</strong> %</div>
+        </div>
+        <div class="card">
+          <div class="card-title">Tiến độ mẻ ấp</div>
+          <div class="big-val" id="dayVal">Ngày -- / 21</div>
+          <div class="sub-val">Đảo tiếp theo: <strong id="nextTurnVal">--:--</strong></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-title">
+          <span>Biểu đồ Realtime (qua MQTT Cloud)</span>
+          <span class="sub-val" id="uptimeVal">Uptime: --</span>
+        </div>
+        <div class="chart-wrap">
+          <svg viewBox="0 0 600 120" preserveAspectRatio="none">
+            <polyline id="tempLine" fill="none" stroke="#f59e0b" stroke-width="2.5" points="" />
+            <polyline id="humLine" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="4 2" points="" />
+          </svg>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-title">
+          <span>Điều khiển từ xa qua 4G/Internet</span>
+          <button id="modeBtn" onclick="toggleMode()">Chế độ: TỰ ĐỘNG</button>
+        </div>
+        <div class="controls-grid">
+          <button id="btnSsr" onclick="toggleManual('ssr')">SSR Nhiệt: OFF</button>
+          <button id="btnHumid" onclick="toggleManual('humid')">Relay 1 - Tạo ẩm: OFF</button>
+          <button id="btnFwd" onclick="toggleManual('turn_fwd')">Relay 2 - Đảo thuận: OFF</button>
+          <button id="btnRev" onclick="toggleManual('turn_rev')">Relay 3 - Đảo nghịch: OFF</button>
+          <button id="btnExhaust" onclick="toggleManual('exhaust')">Relay 4 - Quạt xả: OFF</button>
+        </div>
+        <div class="row mt-12">
+          <button class="primary" id="btnTurnNow" onclick="sendCmd({cmd:'turn_now'})">Đảo trứng ngay</button>
+          <button class="warn" onclick="setDayPrompt()">Đặt ngày ấp</button>
+          <button class="danger" onclick="confirmNewBatch()">Mẻ ấp mới (Ngày 1)</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TRANG 2: CÀI ĐẶT & KẾT NỐI HIVEMQ -->
+    <section id="page-settings" class="page">
+      <div class="card">
+        <div class="section-title"><span>1. Kết nối MQTT Cloud (WSS - lưu trên trình duyệt)</span></div>
+        <div class="form-grid">
+          <div><label>Broker Host</label><input type="text" id="cfgHost" placeholder="xxxx.ala.asia-southeast1.emqxsl.com"></div>
+          <div><label>WSS Port (EMQX=8084, HiveMQ=8884)</label><input type="number" id="cfgPort" value="8084"></div>
+          <div><label>MQTT Username</label><input type="text" id="cfgUser"></div>
+          <div><label>MQTT Password</label><input type="password" id="cfgPass"></div>
+          <div><label>Topic Prefix</label><input type="text" id="cfgPrefix" value="mayaptrung"></div>
+        </div>
+        <div class="row mt-12">
+          <button class="primary" onclick="saveAndConnectMqtt()">Lưu & Kết nối MQTT</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-title"><span>2. Thông số Máy ấp & PID (gửi trực tiếp xuống ESP8266)</span></div>
+        <div class="form-grid">
+          <div><label>Nhiệt độ Ấp (1-18) °C</label><input type="number" step="0.1" id="incTempTarget"></div>
+          <div><label>Độ ẩm Ấp Min (%)</label><input type="number" step="1" id="incHumMin"></div>
+          <div><label>Độ ẩm Ấp Max (%)</label><input type="number" step="1" id="incHumMax"></div>
+          <div><label>Nhiệt độ Nở (19-21) °C</label><input type="number" step="0.1" id="hatchTempTarget"></div>
+          <div><label>Độ ẩm Nở Min (%)</label><input type="number" step="1" id="hatchHumMin"></div>
+          <div><label>Độ ẩm Nở Max (%)</label><input type="number" step="1" id="hatchHumMax"></div>
+          <div><label>Chu kỳ đảo (phút)</label><input type="number" step="1" id="turnIntervalMin"></div>
+          <div><label>Thời gian đảo (giây)</label><input type="number" step="1" id="turnDurationSec"></div>
+          <div><label>PID Kp</label><input type="number" step="0.1" id="kp"></div>
+          <div><label>PID Ki</label><input type="number" step="0.01" id="ki"></div>
+          <div><label>PID Kd</label><input type="number" step="0.1" id="kd"></div>
+        </div>
+        <div class="row mt-12">
+          <button class="primary" onclick="saveRemoteSettings()">Gửi cài đặt xuống ESP8266</button>
+          <button class="warn" onclick="sendCmd({cmd:'start_autotune'})">Chạy Auto-Tune PID</button>
+          <button class="danger" onclick="sendCmd({cmd:'stop_autotune'})">Dừng Auto-Tune</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    let client = null;
+    let currentAuto = true;
+    let settingsLoaded = false;
+    let lastState = {};
+    let prefix = 'mayaptrung';
+    const tempHist = [];
+    const humHist = [];
+    const MAX_HIST = 60;
+
+    function switchPage(page) {
+      document.querySelectorAll('.page').forEach(el => el.classList.remove('active'));
+      document.querySelectorAll('.nav-btn').forEach(el => el.classList.remove('active'));
+      document.getElementById('page-' + page).classList.add('active');
+      document.getElementById('tab-' + page).classList.add('active');
+    }
+
+    function loadMqttCfg() {
+      const saved = JSON.parse(localStorage.getItem('incubator_mqtt') || '{}');
+      if (saved.host) document.getElementById('cfgHost').value = saved.host;
+      if (saved.port) document.getElementById('cfgPort').value = saved.port;
+      if (saved.user) document.getElementById('cfgUser').value = saved.user;
+      if (saved.pass) document.getElementById('cfgPass').value = saved.pass;
+      if (saved.prefix) document.getElementById('cfgPrefix').value = saved.prefix;
+      return saved;
+    }
+
+    function saveAndConnectMqtt() {
+      const cfg = {
+        host: document.getElementById('cfgHost').value.trim(),
+        port: parseInt(document.getElementById('cfgPort').value, 10) || 8084,
+        user: document.getElementById('cfgUser').value.trim(),
+        pass: document.getElementById('cfgPass').value,
+        prefix: document.getElementById('cfgPrefix').value.trim() || 'mayaptrung'
+      };
+      localStorage.setItem('incubator_mqtt', JSON.stringify(cfg));
+      connectMqtt(cfg);
+      switchPage('ops');
+    }
+
+    function connectMqtt(cfg) {
+      if (!cfg.host) {
+        switchPage('settings');
+        return;
+      }
+      if (client) client.end(true);
+      prefix = cfg.prefix || 'mayaptrung';
+      const url = `wss://${cfg.host}:${cfg.port}/mqtt`;
+      document.getElementById('mqText').textContent = 'Đang kết nối...';
+
+      client = mqtt.connect(url, {
+        username: cfg.user,
+        password: cfg.pass,
+        clientId: 'RemoteUI_' + Math.random().toString(16).slice(2, 8),
+        clean: true,
+        reconnectPeriod: 3000
+      });
+
+      client.on('connect', () => {
+        document.getElementById('mqDot').classList.add('online');
+        document.getElementById('mqText').textContent = 'MQTT Online';
+        client.subscribe(prefix + '/state');
+      });
+
+      client.on('close', () => {
+        document.getElementById('mqDot').classList.remove('online');
+        document.getElementById('mqText').textContent = 'Mất kết nối';
+      });
+
+      client.on('message', (_topic, msg) => {
+        try {
+          renderState(JSON.parse(msg.toString()));
+        } catch (e) {}
+      });
+    }
+
+    function sendCmd(obj) {
+      if (client && client.connected) {
+        client.publish(prefix + '/cmd', JSON.stringify(obj));
+      } else {
+        alert('Chưa kết nối MQTT!');
+      }
+    }
+
+    function fmtTime(sec) {
+      const m = Math.floor(sec / 60), s = sec % 60, h = Math.floor(m / 60), rm = m % 60;
+      return h > 0 ? `${h}g ${String(rm).padStart(2,'0')}p` : `${String(rm).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+    }
+
+    function renderChart() {
+      const w = 600, h = 120;
+      const mapPts = (arr, minV, maxV) => arr.map((v, i) => {
+        const x = arr.length > 1 ? (i / (MAX_HIST - 1)) * w : w;
+        const c = Math.max(minV, Math.min(maxV, v));
+        const y = h - ((c - minV) / (maxV - minV)) * (h - 10) - 5;
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(' ');
+      document.getElementById('tempLine').setAttribute('points', mapPts(tempHist, 25, 42));
+      document.getElementById('humLine').setAttribute('points', mapPts(humHist, 20, 95));
+    }
+
+    function setBtnState(id, label, on, disabled) {
+      const el = document.getElementById(id);
+      el.textContent = `${label}: ${on ? 'ON' : 'OFF'}`;
+      el.classList.toggle('active', !!on);
+      el.disabled = !!disabled;
+    }
+
+    function renderState(d) {
+      lastState = d;
+      currentAuto = d.autoMode;
+      document.getElementById('timeText').textContent = `IP: ${d.ip} | ${d.ntpSynced ? d.localTime : 'Chưa đồng bộ NTP'}`;
+      document.getElementById('tempVal').textContent = d.sensorOk ? `${d.temp.toFixed(1)} °C` : 'LỖI';
+      document.getElementById('humVal').textContent = d.sensorOk ? `${d.hum.toFixed(1)} %` : 'LỖI';
+      document.getElementById('tempTarget').textContent = d.targetTemp.toFixed(1);
+      document.getElementById('humRange').textContent = `${d.targetHumMin}-${d.targetHumMax}`;
+      document.getElementById('ssrPct').textContent = `${d.ssrPower}%`;
+      document.getElementById('ssrBar').style.width = `${d.ssrPower}%`;
+      document.getElementById('dayVal').textContent = `Ngày ${d.day} / 21`;
+      document.getElementById('stageBadge').textContent = d.stage === 'HATCHING' ? 'CHUẨN BỊ NỞ (19-21)' : 'ĐANG ẤP (1-18)';
+      document.getElementById('nextTurnVal').textContent = d.stage === 'HATCHING' ? 'Đã ngưng đảo' : (d.turning ? 'Đang đảo...' : fmtTime(d.nextTurnSec));
+      document.getElementById('uptimeVal').textContent = `Uptime: ${fmtTime(d.uptimeSec)}`;
+
+      const alarmBox = document.getElementById('alarmBox');
+      if (d.alarm === 'SENSOR_FAULT') {
+        alarmBox.style.display = 'block';
+        alarmBox.textContent = 'CẢNH BÁO: Mất tín hiệu cảm biến DHT11!';
+      } else if (d.alarm === 'OVER_TEMP') {
+        alarmBox.style.display = 'block';
+        alarmBox.textContent = 'CẢNH BÁO QUÁ NHIỆT!';
+      } else {
+        alarmBox.style.display = 'none';
+      }
+
+      const at = d.autoTune || {};
+      const atBanner = document.getElementById('atBanner');
+      if (at.active) {
+        atBanner.style.display = 'block';
+        atBanner.textContent = `AUTO-TUNE PID: ${at.status}`;
+      } else {
+        atBanner.style.display = 'none';
+      }
+
+      const modeBtn = document.getElementById('modeBtn');
+      modeBtn.textContent = d.autoMode ? 'Chế độ: TỰ ĐỘNG' : 'Chế độ: THỦ CÔNG';
+      modeBtn.classList.toggle('primary', d.autoMode);
+      modeBtn.classList.toggle('warn', !d.autoMode);
+
+      const dis = d.autoMode;
+      setBtnState('btnSsr', 'SSR Nhiệt', d.ssrOn, dis);
+      setBtnState('btnHumid', 'Relay 1 - Tạo ẩm', d.relays.humid, dis);
+      setBtnState('btnFwd', 'Relay 2 - Đảo thuận', d.relays.turnFwd, dis);
+      setBtnState('btnRev', 'Relay 3 - Đảo nghịch', d.relays.turnRev, dis);
+      setBtnState('btnExhaust', 'Relay 4 - Quạt xả', d.relays.exhaust, dis);
+      document.getElementById('btnTurnNow').disabled = !d.autoMode || d.stage === 'HATCHING';
+
+      if (d.sensorOk) {
+        tempHist.push(d.temp); humHist.push(d.hum);
+        if (tempHist.length > MAX_HIST) tempHist.shift();
+        if (humHist.length > MAX_HIST) humHist.shift();
+        renderChart();
+      }
+
+      if (!settingsLoaded && d.settings) {
+        settingsLoaded = true;
+        for (const [k, v] of Object.entries(d.settings)) {
+          const inp = document.getElementById(k);
+          if (inp) inp.value = v;
+        }
+      }
+    }
+
+    function toggleMode() { sendCmd({ cmd: 'set_mode', auto: !currentAuto }); }
+    function toggleManual(target) {
+      if (currentAuto) return;
+      const map = { ssr: lastState.ssrOn, humid: lastState.relays?.humid, turn_fwd: lastState.relays?.turnFwd, turn_rev: lastState.relays?.turnRev, exhaust: lastState.relays?.exhaust };
+      sendCmd({ cmd: 'manual_control', target, state: !map[target] });
+    }
+    function setDayPrompt() {
+      const val = prompt('Nhập ngày ấp (1-21):', lastState.day || 1);
+      if (val !== null) { const day = parseInt(val, 10); if (day >= 1 && day <= 21) sendCmd({ cmd: 'set_day', day }); }
+    }
+    function confirmNewBatch() { if (confirm('Đặt lại Ngày 1 cho mẻ ấp mới?')) sendCmd({ cmd: 'new_batch' }); }
+    function saveRemoteSettings() {
+      const fields = ['incTempTarget','incHumMin','incHumMax','hatchTempTarget','hatchHumMin','hatchHumMax','turnIntervalMin','turnDurationSec','kp','ki','kd'];
+      const payload = { cmd: 'save_settings' };
+      fields.forEach(f => { payload[f] = parseFloat(document.getElementById(f).value); });
+      sendCmd(payload);
+      alert('Đã gửi cài đặt xuống ESP8266 qua MQTT!');
+    }
+
+    const savedCfg = loadMqttCfg();
+    if (savedCfg.host) connectMqtt(savedCfg);
+  </script>
+</body>
+</html>
