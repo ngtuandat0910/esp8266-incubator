@@ -137,6 +137,7 @@
         <div class="sub-val" id="timeText">Chưa kết nối MQTT Cloud</div>
       </div>
       <div class="row">
+        <span class="badge"><span class="dot" id="espDot"></span><span id="espText">ESP: Đang chờ...</span></span>
         <span class="badge"><span class="dot" id="mqDot"></span><span id="mqText">Offline</span></span>
         <span class="badge" id="stageBadge">--</span>
       </div>
@@ -274,9 +275,17 @@
     let settingsLoaded = false;
     let lastState = {};
     let prefix = 'mayaptrung';
+    let lastEspUptime = null;
+    let lastEspHeartbeatMs = 0;
     const tempHist = [];
     const humHist = [];
     const MAX_HIST = 60;
+
+    setInterval(() => {
+      const alive = lastEspHeartbeatMs > 0 && (Date.now() - lastEspHeartbeatMs <= 10000);
+      document.getElementById('espDot').classList.toggle('online', alive);
+      document.getElementById('espText').textContent = alive ? 'ESP: Online' : 'ESP: Offline';
+    }, 2000);
 
     function switchPage(page) {
       document.querySelectorAll('.page').forEach(el => el.classList.remove('active'));
@@ -379,6 +388,12 @@
     function renderState(d) {
       lastState = d;
       currentAuto = d.autoMode;
+      if (d.uptimeSec !== undefined && d.uptimeSec !== lastEspUptime) {
+        lastEspUptime = d.uptimeSec;
+        lastEspHeartbeatMs = Date.now();
+        document.getElementById('espDot').classList.add('online');
+        document.getElementById('espText').textContent = 'ESP: Online';
+      }
       document.getElementById('timeText').textContent = `IP: ${d.ip} | ${d.ntpSynced ? d.localTime : 'Chưa đồng bộ NTP'}`;
       document.getElementById('tempVal').textContent = d.sensorOk ? `${d.temp.toFixed(1)} °C` : 'LỖI';
       document.getElementById('humVal').textContent = d.sensorOk ? `${d.hum.toFixed(1)} %` : 'LỖI';
