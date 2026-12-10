@@ -174,7 +174,11 @@
       <div class="card">
         <div class="section-title">
           <span>Biểu đồ</span>
-          <span class="sub-val" id="uptimeVal">Uptime: --</span>
+          <div class="row" style="gap:14px;font-size:0.8rem;color:var(--muted);">
+            <span style="display:inline-flex;align-items:center;gap:6px;"><span style="width:18px;height:3px;background:#f59e0b;display:inline-block;"></span>Nhiệt độ (°C)</span>
+            <span style="display:inline-flex;align-items:center;gap:6px;"><span style="width:18px;border-top:2px dashed #38bdf8;display:inline-block;"></span>Độ ẩm (%)</span>
+            <span class="sub-val" id="uptimeVal" style="margin-top:0;">Uptime: --</span>
+          </div>
         </div>
         <div class="chart-wrap">
           <svg viewBox="0 0 600 120" preserveAspectRatio="none">
