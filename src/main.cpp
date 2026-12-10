@@ -655,7 +655,9 @@ void mqttPublishState() {
   String out;
   buildStateJson(out);
   String topic = String(cfg.mqttPrefix) + "/state";
-  mqttClient.publish(topic.c_str(), out.c_str(), true);
+  if (!mqttClient.publish(topic.c_str(), out.c_str(), true)) {
+    Serial.printf("[MQTT] Publish FAILED! len=%u, state=%d\n", out.length(), mqttClient.state());
+  }
 }
 
 void broadcastState() {
@@ -867,13 +869,13 @@ void handleMqtt() {
 
     if (cfg.mqttPort == 8883) {
       mqttTlsClient.setInsecure();
-      mqttTlsClient.setBufferSizes(2048, 512);
+      mqttTlsClient.setBufferSizes(2048, 1024);
       mqttClient.setClient(mqttTlsClient);
     } else {
       mqttClient.setClient(mqttPlainClient);
     }
     mqttClient.setServer(cfg.mqttHost, cfg.mqttPort);
-    mqttClient.setBufferSize(1024);
+    mqttClient.setBufferSize(2048);
     mqttClient.setCallback([](char* topic, byte* payload, unsigned int length) {
       Serial.printf("[MQTT] Nhan lenh tu topic %s\n", topic);
       processJsonCommand(payload, length);
