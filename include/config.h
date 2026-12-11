@@ -65,6 +65,7 @@ struct IncubatorConfig {
   float kd;
 
   // Công thức & Tiến độ mẻ ấp
+  bool systemRunning;       // Trạng thái Chạy / Dừng hệ thống
   char presetName[33];
   uint8_t totalDays;        // Tổng số ngày ấp (Gà=21, Vịt=28, Ngan=35, Cút=17...)
   uint8_t hatchStartDay;    // Ngày bắt đầu giai đoạn nở (ngưng đảo trứng)

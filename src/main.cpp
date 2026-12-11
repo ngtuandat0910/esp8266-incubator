@@ -159,6 +159,7 @@ void setDefaultConfig() {
   cfg.ki = 1.0f;
   cfg.kd = 15.0f;
 
+  cfg.systemRunning = true;
   strlcpy(cfg.presetName, "Gà ta / Gà ri (21 ngày)", sizeof(cfg.presetName));
   cfg.totalDays = 21;
   cfg.hatchStartDay = 19;
@@ -236,6 +237,7 @@ bool saveConfig() {
   doc["kp"] = cfg.kp;
   doc["ki"] = cfg.ki;
   doc["kd"] = cfg.kd;
+  doc["systemRunning"] = cfg.systemRunning;
   doc["presetName"] = cfg.presetName;
   doc["totalDays"] = cfg.totalDays;
   doc["hatchStartDay"] = cfg.hatchStartDay;
@@ -291,6 +293,7 @@ void loadConfig() {
   cfg.kp = doc["kp"] | 35.0f;
   cfg.ki = doc["ki"] | 1.0f;
   cfg.kd = doc["kd"] | 15.0f;
+  cfg.systemRunning = doc["systemRunning"] | true;
   strlcpy(cfg.presetName, doc["presetName"] | "Gà ta / Gà ri (21 ngày)", sizeof(cfg.presetName));
   cfg.totalDays = constrain((int)(doc["totalDays"] | 21), 5, 45);
   cfg.hatchStartDay = constrain((int)(doc["hatchStartDay"] | 19), 2, cfg.totalDays);
@@ -567,6 +570,7 @@ void buildStateJson(String& out) {
   doc["sensorOk"] = sensorOk;
 
   doc["autoMode"] = autoMode;
+  doc["running"] = cfg.systemRunning;
   doc["ssrPower"] = roundf(ssrPowerPct);
   doc["ssrOn"] = ssrState;
 
@@ -673,7 +677,24 @@ void processJsonCommand(const uint8_t* data, size_t len) {
 
   const char* cmd = doc["cmd"] | "";
 
-  if (strcmp(cmd, "set_mode") == 0) {
+  if (strcmp(cmd, "set_running") == 0) {
+    cfg.systemRunning = doc["running"] | true;
+    if (!cfg.systemRunning) {
+      ssrPowerPct = 0.0f;
+      ssrState = false;
+      relayHumid = false;
+      relayTurnFwd = false;
+      relayTurnRev = false;
+      relayExhaust = false;
+      turnPhase = TURN_IDLE;
+      autoTuneActive = false;
+      pidInitialized = false;
+    } else if (ntpSynced) {
+      cfg.batchStartEpoch = (uint32_t)time(nullptr) - cfg.elapsedSec;
+    }
+    pendingSaveConfig = true;
+    Serial.printf("[SYS] He thong -> %s\n", cfg.systemRunning ? "DANG CHAY" : "DA DUNG");
+  } else if (strcmp(cmd, "set_mode") == 0) {
     autoMode = doc["auto"] | true;
     if (!autoMode) {
       turnPhase = TURN_IDLE;
@@ -709,7 +730,7 @@ void processJsonCommand(const uint8_t* data, size_t len) {
     snprintf(atStatusMsg, sizeof(atStatusMsg), "Đã dừng bởi người dùng");
     Serial.println(F("[AUTOTUNE] Nguoi dung da dung Auto-Tune"));
   } else if (strcmp(cmd, "manual_control") == 0) {
-    if (!autoMode) {
+    if (!autoMode && cfg.systemRunning) {
       const char* target = doc["target"] | "";
       bool state = doc["state"] | false;
       if (strcmp(target, "ssr") == 0) {
@@ -729,7 +750,7 @@ void processJsonCommand(const uint8_t* data, size_t len) {
       Serial.printf("[MANUAL] %s -> %s\n", target, state ? "ON" : "OFF");
     }
   } else if (strcmp(cmd, "turn_now") == 0) {
-    if (autoMode && !isHatchingStage()) {
+    if (cfg.systemRunning && autoMode && !isHatchingStage()) {
       Serial.println(F("[CMD] Nguoi dung bam DAO TRUNG NGAY"));
       startEggTurn();
     }
@@ -919,7 +940,7 @@ void updateNtp() {
         cfg.elapsedSec = (uint32_t)nowT - cfg.batchStartEpoch;
       }
       Serial.printf("[NTP] Da dong bo gio VN! Ngay ap hien tai: %u/21\n", getCurrentDay());
-    } else if (cfg.batchStartEpoch > 0 && (uint32_t)nowT >= cfg.batchStartEpoch) {
+    } else if (cfg.systemRunning && cfg.batchStartEpoch > 0 && (uint32_t)nowT >= cfg.batchStartEpoch) {
       cfg.elapsedSec = (uint32_t)nowT - cfg.batchStartEpoch;
     }
   }
@@ -1097,7 +1118,16 @@ void loop() {
 
   bool newSample = updateSensor();
 
-  if (autoMode) {
+  if (!cfg.systemRunning) {
+    ssrPowerPct = 0.0f;
+    ssrState = false;
+    relayHumid = false;
+    relayTurnFwd = false;
+    relayTurnRev = false;
+    relayExhaust = false;
+    turnPhase = TURN_IDLE;
+    pidInitialized = false;
+  } else if (autoMode) {
     updateAutoControl(newSample);
   }
   applyOutputs();
@@ -1107,7 +1137,7 @@ void loop() {
     static bool hasLogged = false;
     static float prevTemp = 0.0f, prevHum = 0.0f, prevSsr = -1.0f;
     static bool prevR1 = false, prevR2 = false, prevR3 = false, prevR4 = false;
-    static bool prevAuto = true, prevSensorOk = false;
+    static bool prevAuto = true, prevSensorOk = false, prevRun = true;
     static uint8_t prevDay = 0;
 
     uint8_t curDay = getCurrentDay();
@@ -1115,6 +1145,7 @@ void loop() {
                    prevR1 != relayHumid || prevR2 != relayTurnFwd ||
                    prevR3 != relayTurnRev || prevR4 != relayExhaust ||
                    prevAuto != autoMode || prevSensorOk != sensorOk ||
+                   prevRun != cfg.systemRunning ||
                    prevDay != curDay ||
                    fabsf(currentTemp - prevTemp) >= 0.5f ||
                    fabsf(currentHum - prevHum) >= 2.0f ||
@@ -1131,10 +1162,12 @@ void loop() {
       prevR4 = relayExhaust;
       prevAuto = autoMode;
       prevSensorOk = sensorOk;
+      prevRun = cfg.systemRunning;
       prevDay = curDay;
 
-      Serial.printf("[STATUS] Day %u/21 (%s) | T:%.1f/%.1fC H:%.1f/%.0f-%.0f%% | SSR:%.0f%%(%s) | R1(Am):%s R2(Thuan):%s R3(Nghich):%s R4(Xa):%s | Mode:%s\n",
-                    curDay, isHatchingStage() ? "NO" : "AP",
+      Serial.printf("[STATUS] %s | Day %u/%u (%s) | T:%.1f/%.1fC H:%.1f/%.0f-%.0f%% | SSR:%.0f%%(%s) | R1:%s R2:%s R3:%s R4:%s | Mode:%s\n",
+                    cfg.systemRunning ? "RUN" : "STOP",
+                    curDay, cfg.totalDays, isHatchingStage() ? "NO" : "AP",
                     currentTemp, getActiveTempTarget(),
                     currentHum, getActiveHumMin(), getActiveHumMax(),
                     ssrPowerPct, ssrState ? "ON" : "OFF",
@@ -1150,10 +1183,12 @@ void loop() {
 
   unsigned long now = millis();
 
-  // Đếm giây cho chu kỳ 21 ngày
+  // Đếm giây cho chu kỳ ấp (chỉ đếm khi hệ thống đang chạy)
   if (now - lastSecTickMs >= 1000UL) {
     lastSecTickMs += 1000UL;
-    cfg.elapsedSec++;
+    if (cfg.systemRunning) {
+      cfg.elapsedSec++;
+    }
   }
 
   // Fallback broadcast nếu không có mẫu mới

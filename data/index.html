@@ -235,7 +235,7 @@
         <div class="card">
           <div class="card-title">Tiến độ mẻ ấp</div>
           <div class="big-val" id="dayVal">Ngày -- / 21</div>
-          <div class="sub-val">Đảo tiếp theo: <strong id="nextTurnVal">--:--</strong></div>
+          <div class="sub-val">Đã ấp: <strong id="incubatedHours">-- giờ</strong> | Đảo sau: <strong id="nextTurnVal">--:--</strong></div>
         </div>
       </div>
 
@@ -259,7 +259,10 @@
       <div class="card">
         <div class="section-title">
           <span>Điều khiển & Trạng thái ngõ ra</span>
-          <button id="modeBtn" onclick="toggleMode()">Chế độ: TỰ ĐỘNG</button>
+          <div class="row">
+            <button id="runBtn" class="active" onclick="toggleRunning()">Hệ thống: ĐANG CHẠY</button>
+            <button id="modeBtn" onclick="toggleMode()">Chế độ: TỰ ĐỘNG</button>
+          </div>
         </div>
         <div class="controls-grid">
           <button id="btnSsr" onclick="toggleManual('ssr')">SSR Nhiệt: OFF</button>
@@ -502,6 +505,10 @@
       const tot = d.totalDays || 21;
       const hs = d.hatchStartDay || 19;
       document.getElementById('dayVal').textContent = `Ngày ${d.day} / ${tot}`;
+      const elSec = d.elapsedSec || 0;
+      const totHrs = Math.floor(elSec / 3600);
+      const remMins = Math.floor((elSec % 3600) / 60);
+      document.getElementById('incubatedHours').textContent = `${totHrs}g ${String(remMins).padStart(2,'0')}p`;
       document.getElementById('stageBadge').textContent = d.stage === 'HATCHING'
         ? `NỞ (${hs}-${tot})`
         : `ĐANG ẤP (1-${hs - 1})`;
@@ -547,18 +554,25 @@
       }
       wasAutoTuning = !!at.active;
 
+      const isRunning = d.running !== false;
+      const runBtn = document.getElementById('runBtn');
+      runBtn.textContent = isRunning ? 'Hệ thống: ĐANG CHẠY' : 'Hệ thống: ĐÃ DỪNG';
+      runBtn.classList.toggle('active', isRunning);
+      runBtn.classList.toggle('danger', !isRunning);
+
       const modeBtn = document.getElementById('modeBtn');
       modeBtn.textContent = d.autoMode ? 'Chế độ: TỰ ĐỘNG' : 'Chế độ: THỦ CÔNG';
       modeBtn.classList.toggle('primary', d.autoMode);
       modeBtn.classList.toggle('warn', !d.autoMode);
+      modeBtn.disabled = !isRunning;
 
-      const dis = d.autoMode;
+      const dis = !isRunning || d.autoMode;
       setBtnState('btnSsr', 'SSR Nhiệt', d.ssrOn, dis);
       setBtnState('btnHumid', 'Relay 1 - Tạo ẩm', d.relays.humid, dis);
       setBtnState('btnFwd', 'Relay 2 - Đảo thuận', d.relays.turnFwd, dis);
       setBtnState('btnRev', 'Relay 3 - Đảo nghịch', d.relays.turnRev, dis);
       setBtnState('btnExhaust', 'Relay 4 - Quạt xả', d.relays.exhaust, dis);
-      document.getElementById('btnTurnNow').disabled = !d.autoMode || d.stage === 'HATCHING';
+      document.getElementById('btnTurnNow').disabled = !isRunning || !d.autoMode || d.stage === 'HATCHING';
 
       if (d.sensorOk) {
         tempHist.push(d.temp);
@@ -576,6 +590,12 @@
         }
         document.getElementById('atSetpointInput').value = d.settings.incTempTarget;
       }
+    }
+
+    function toggleRunning() {
+      const cur = lastState.running !== false;
+      if (cur && !confirm('Dừng toàn bộ hệ thống (ngắt gia nhiệt & tất cả Relay)?')) return;
+      sendCmd({ cmd: 'set_running', running: !cur });
     }
 
     function toggleMode() {
