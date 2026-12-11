@@ -34,7 +34,7 @@
 #define SENSOR_TIMEOUT_MS   10000UL  // Mất cảm biến quá 10s -> ngắt nhiệt khẩn cấp
 #define OVER_TEMP_MARGIN    1.2f     // Quá nhiệt = target + 1.2°C (mặc định ~38.8°C)
 #define TURN_DEADTIME_MS    500UL    // Thời gian trễ khóa chéo giữa đảo thuận/nghịch
-#define SAVE_INTERVAL_MS    600000UL // Tự động lưu tiến độ ấp mỗi 10 phút
+#define SAVE_INTERVAL_MS    300000UL // Tự động lưu tiến độ ấp mỗi 5 phút
 
 struct IncubatorConfig {
   // Wi-Fi STA (tùy chọn)

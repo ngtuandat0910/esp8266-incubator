@@ -933,13 +933,13 @@ void updateNtp() {
   if (nowT > 1700000000UL) {
     if (!ntpSynced) {
       ntpSynced = true;
-      if (cfg.batchStartEpoch == 0 || cfg.batchStartEpoch > (uint32_t)nowT) {
+      if (!cfg.systemRunning || cfg.batchStartEpoch == 0 || cfg.batchStartEpoch > (uint32_t)nowT) {
         cfg.batchStartEpoch = (uint32_t)nowT - cfg.elapsedSec;
         pendingSaveConfig = true;
       } else {
         cfg.elapsedSec = (uint32_t)nowT - cfg.batchStartEpoch;
       }
-      Serial.printf("[NTP] Da dong bo gio VN! Ngay ap hien tai: %u/21\n", getCurrentDay());
+      Serial.printf("[NTP] Da dong bo gio VN! Ngay ap hien tai: %u/%u\n", getCurrentDay(), cfg.totalDays);
     } else if (cfg.systemRunning && cfg.batchStartEpoch > 0 && (uint32_t)nowT >= cfg.batchStartEpoch) {
       cfg.elapsedSec = (uint32_t)nowT - cfg.batchStartEpoch;
     }
@@ -958,8 +958,9 @@ void setupWiFi() {
     Serial.printf("[WiFi] Connecting to STA: %s\n", cfg.wifiSsid);
     WiFi.begin(cfg.wifiSsid, cfg.wifiPass);
     unsigned long start = millis();
-    while (WiFi.status() != WL_CONNECTED && millis() - start < 8000) {
-      delay(250);
+    // Chờ tối đa 3s lúc boot để nếu mất Wi-Fi thì máy vẫn vào chế độ ấp ngay lập tức
+    while (WiFi.status() != WL_CONNECTED && millis() - start < 3000) {
+      delay(200);
     }
     if (WiFi.status() == WL_CONNECTED) {
       wasWifiConnected = true;
@@ -967,7 +968,7 @@ void setupWiFi() {
       configTime(7 * 3600, 0, "pool.ntp.org", "time.nist.gov");
     } else {
       wasWifiConnected = false;
-      Serial.println(F("[WiFi] STA timeout, se tu dong quet va ket noi lai..."));
+      Serial.println(F("[WiFi] Chua co Wi-Fi -> Van hoat dong Offline & tu dong quet ket noi lai..."));
     }
   }
 
@@ -984,6 +985,7 @@ void handleWiFiReconnect() {
     if (!wasWifiConnected) {
       wasWifiConnected = true;
       wifiScanPending = false;
+      lastMqttAttemptMs = 0; // Đẩy trạng thái lên MQTT ngay lập tức khi có Wi-Fi lại
       Serial.printf("[WiFi] Da ket noi lai thanh cong! IP: %s\n", WiFi.localIP().toString().c_str());
       configTime(7 * 3600, 0, "pool.ntp.org", "time.nist.gov");
     }
@@ -992,7 +994,8 @@ void handleWiFiReconnect() {
 
   if (wasWifiConnected) {
     wasWifiConnected = false;
-    Serial.println(F("[WiFi] Mat ket noi Wi-Fi! Chuan bi quet & ket noi lai..."));
+    if (mqttClient.connected()) mqttClient.disconnect();
+    Serial.println(F("[WiFi] Mat ket noi Wi-Fi! He thong van tiep tuc chay Offline & dem thoi gian..."));
   }
 
   if (wifiScanPending) {
